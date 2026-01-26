@@ -1,6 +1,4 @@
 Parking Lot:
-[ParkingLot_Design.md](https://github.com/user-attachments/files/24859131/ParkingLot_Design.md)
-
 # Parking Lot System - Design Document
 
 ## Table of Contents
@@ -791,4 +789,3 @@ CREATE TABLE payments (
 8. **Accessibility**
    - Priority parking for disabled
    - Voice assistance integration
-
