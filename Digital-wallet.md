@@ -772,3 +772,589 @@ flowchart LR
 
 This comprehensive set of diagrams provides visual representations of the digital wallet system's architecture, flows, and interactions, making it easier to understand the system design and implementation details.
 
+# Digital Wallet System - Low Level Design Document
+
+## Table of Contents
+1. [System Overview](#system-overview)
+2. [Component Architecture](#component-architecture)
+3. [Database Design](#database-design)
+4. [API Design](#api-design)
+5. [Security Design](#security-design)
+6. [Transaction Flow](#transaction-flow)
+7. [Error Handling](#error-handling)
+8. [Performance Considerations](#performance-considerations)
+9. [Monitoring & Logging](#monitoring--logging)
+10. [Deployment Architecture](#deployment-architecture)
+
+---
+
+## System Overview
+
+### Purpose
+The digital wallet system provides secure, scalable financial transaction processing with multi-currency support, real-time balance management, and comprehensive security features.
+
+### Key Requirements
+- **Security**: End-to-end encryption, fraud detection, audit compliance
+- **Scalability**: Handle 10,000+ concurrent users, 1000+ TPS
+- **Availability**: 99.9% uptime with graceful degradation
+- **Consistency**: ACID compliance for financial transactions
+- **Performance**: <100ms response time for API calls
+
+---
+
+## Component Architecture
+
+### 1. API Layer (Express.js)
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    API Gateway                              │
+├─────────────────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ Auth Routes │  │Wallet Routes│  │Transaction Routes   │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ Rate Limit  │  │ Validation  │  │ Authentication      │  │
+│  │ Middleware  │  │ Middleware  │  │ Middleware          │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 2. Business Logic Layer
+```
+┌─────────────────────────────────────────────────────────────┐
+│                Business Logic Layer                         │
+├─────────────────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ User Model  │  │Wallet Model │  │Transaction Model    │  │
+│  │             │  │             │  │                     │  │
+│  │ - Register  │  │ - Create    │  │ - Transfer          │  │
+│  │ - Login     │  │ - Balance   │  │ - Deposit           │  │
+│  │ - Profile   │  │ - Freeze    │  │ - Withdrawal        │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ Validation  │  │ Security    │  │ Audit Logging       │  │
+│  │ Service     │  │ Service     │  │ Service             │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 3. Data Access Layer
+```
+┌─────────────────────────────────────────────────────────────┐
+│                Data Access Layer                            │
+├─────────────────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ PostgreSQL  │  │ Redis Cache │  │ Connection Pool     │  │
+│  │ Primary DB  │  │ Session     │  │ Management          │  │
+│  │             │  │ Storage     │  │                     │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Database Design
+
+### 1. Schema Design
+```sql
+-- Users Table
+users (
+    id UUID PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20),
+    date_of_birth DATE,
+    is_verified BOOLEAN DEFAULT FALSE,
+    is_active BOOLEAN DEFAULT TRUE,
+    kyc_status VARCHAR(20) DEFAULT 'pending',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    last_login TIMESTAMP WITH TIME ZONE
+);
+
+-- Wallets Table
+wallets (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id),
+    currency VARCHAR(10) NOT NULL CHECK (currency IN ('USD', 'EUR', 'BTC', 'ETH')),
+    balance DECIMAL(20, 8) NOT NULL DEFAULT 0.00,
+    frozen_balance DECIMAL(20, 8) NOT NULL DEFAULT 0.00,
+    is_active BOOLEAN DEFAULT TRUE,
+    wallet_address VARCHAR(255) UNIQUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Transactions Table
+transactions (
+    id UUID PRIMARY KEY,
+    from_wallet_id UUID REFERENCES wallets(id),
+    to_wallet_id UUID REFERENCES wallets(id),
+    amount DECIMAL(20, 8) NOT NULL,
+    currency VARCHAR(10) NOT NULL,
+    fee DECIMAL(20, 8) NOT NULL DEFAULT 0.00,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    transaction_type VARCHAR(20) NOT NULL,
+    description TEXT,
+    reference_id VARCHAR(255) UNIQUE,
+    external_transaction_id VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    confirmed_at TIMESTAMP WITH TIME ZONE,
+    metadata JSONB
+);
+```
+
+### 2. Indexing Strategy
+```sql
+-- Performance Indexes
+CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_wallets_user_id ON wallets(user_id);
+CREATE INDEX idx_wallets_currency ON wallets(currency);
+CREATE INDEX idx_transactions_from_wallet ON transactions(from_wallet_id);
+CREATE INDEX idx_transactions_to_wallet ON transactions(to_wallet_id);
+CREATE INDEX idx_transactions_status ON transactions(status);
+CREATE INDEX idx_transactions_created_at ON transactions(created_at);
+
+-- Composite Indexes for Common Queries
+CREATE INDEX idx_wallets_user_currency ON wallets(user_id, currency);
+CREATE INDEX idx_transactions_user_status ON transactions(from_wallet_id, status);
+```
+
+### 3. Data Constraints
+```sql
+-- Business Logic Constraints
+ALTER TABLE wallets ADD CONSTRAINT check_balance_non_negative 
+    CHECK (balance >= 0);
+
+ALTER TABLE wallets ADD CONSTRAINT check_frozen_balance_non_negative 
+    CHECK (frozen_balance >= 0);
+
+ALTER TABLE transactions ADD CONSTRAINT check_amount_positive 
+    CHECK (amount > 0);
+
+ALTER TABLE transactions ADD CONSTRAINT check_fee_non_negative 
+    CHECK (fee >= 0);
+```
+
+---
+
+## API Design
+
+### 1. Authentication Flow
+```
+Client Request → Rate Limit → Input Validation → 
+Password Hash Check → JWT Generation → Session Creation →
+Response with Token
+```
+
+### 2. Transaction Flow
+```
+Client Request → Auth Check → Validation → 
+Balance Freeze → Transaction Record → 
+Queue Processing → Balance Update → 
+Transaction Confirmation → Response
+```
+
+### 3. API Endpoint Specifications
+
+#### Authentication Endpoints
+```javascript
+POST /api/auth/register
+Request: {
+  email: string,
+  password: string,
+  firstName: string,
+  lastName: string,
+  phone?: string,
+  dateOfBirth?: string
+}
+Response: {
+  user: UserProfile,
+  token: string
+}
+
+POST /api/auth/login
+Request: {
+  email: string,
+  password: string
+}
+Response: {
+  user: UserProfile,
+  token: string
+}
+```
+
+#### Wallet Endpoints
+```javascript
+GET /api/wallets
+Response: {
+  wallets: Wallet[],
+  stats: WalletStats
+}
+
+POST /api/wallets
+Request: {
+  currency: 'USD' | 'EUR' | 'BTC' | 'ETH'
+}
+Response: {
+  wallet: Wallet
+}
+```
+
+#### Transaction Endpoints
+```javascript
+POST /api/transactions/transfer
+Request: {
+  toWalletAddress: string,
+  amount: number,
+  currency: string,
+  description?: string
+}
+Response: {
+  transaction: Transaction
+}
+```
+
+---
+
+## Security Design
+
+### 1. Authentication & Authorization
+```javascript
+// JWT Token Structure
+{
+  "userId": "uuid",
+  "iat": 1234567890,
+  "exp": 1234567890,
+  "iss": "digital-wallet"
+}
+
+// Session Management
+- Redis-based session storage
+- Token blacklisting on logout
+- Automatic session expiration
+- Multi-device session tracking
+```
+
+### 2. Password Security
+```javascript
+// Password Hashing Algorithm
+const saltRounds = 12;
+const hash = await bcrypt.hash(password, saltRounds);
+
+// Password Validation Rules
+- Minimum 8 characters
+- At least 1 uppercase letter
+- At least 1 lowercase letter
+- At least 1 number
+- At least 1 special character
+```
+
+### 3. Rate Limiting Strategy
+```javascript
+// Rate Limit Configuration
+const rateLimits = {
+  auth: { windowMs: 15 * 60 * 1000, max: 5 },      // 5 attempts per 15min
+  general: { windowMs: 15 * 60 * 1000, max: 100 }, // 100 requests per 15min
+  transactions: { windowMs: 60 * 1000, max: 10 },   // 10 transactions per minute
+  walletCreation: { windowMs: 60 * 60 * 1000, max: 3 } // 3 wallets per hour
+};
+```
+
+### 4. Input Validation
+```javascript
+// Validation Schema Example
+const transactionSchema = Joi.object({
+  toWalletAddress: Joi.string().pattern(/^WLT[A-F0-9]{36}$/).required(),
+  amount: Joi.number().positive().precision(8).required(),
+  currency: Joi.string().valid('USD', 'EUR', 'BTC', 'ETH').required(),
+  description: Joi.string().max(255).optional()
+});
+```
+
+---
+
+## Transaction Flow
+
+### 1. Transfer Transaction Flow
+```
+1. Client initiates transfer request
+2. API validates input and authentication
+3. System validates wallet ownership and currency
+4. Check available balance (balance - frozen_balance)
+5. Freeze funds: frozen_balance += amount + fee
+6. Create transaction record with 'pending' status
+7. Add to transaction processing queue
+8. Process transaction:
+   - Deduct from source wallet
+   - Add to destination wallet
+   - Unfreeze funds
+9. Update transaction status to 'confirmed'
+10. Send confirmation to client
+```
+
+### 2. Transaction States
+```
+pending → confirmed
+pending → failed
+pending → cancelled
+```
+
+### 3. Balance Management
+```javascript
+// Atomic Balance Update
+async function updateBalance(walletId, amount, type) {
+  return await db.transaction(async (client) => {
+    // Lock wallet row
+    const wallet = await client.query(
+      'SELECT balance, frozen_balance FROM wallets WHERE id = $1 FOR UPDATE',
+      [walletId]
+    );
+    
+    // Calculate new balance
+    const newBalance = type === 'add' 
+      ? wallet.balance + amount 
+      : wallet.balance - amount;
+    
+    // Validate balance constraints
+    if (newBalance < 0) throw new Error('Insufficient balance');
+    
+    // Update balance
+    await client.query(
+      'UPDATE wallets SET balance = $1 WHERE id = $2',
+      [newBalance, walletId]
+    );
+    
+    return newBalance;
+  });
+}
+```
+
+---
+
+## Error Handling
+
+### 1. Error Classification
+```javascript
+// Error Types
+const ErrorTypes = {
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+  AUTHENTICATION_ERROR: 'AUTHENTICATION_ERROR',
+  AUTHORIZATION_ERROR: 'AUTHORIZATION_ERROR',
+  BUSINESS_LOGIC_ERROR: 'BUSINESS_LOGIC_ERROR',
+  SYSTEM_ERROR: 'SYSTEM_ERROR',
+  RATE_LIMIT_ERROR: 'RATE_LIMIT_ERROR'
+};
+```
+
+### 2. Error Response Format
+```javascript
+{
+  "error": "Error Type",
+  "message": "Human readable error message",
+  "details": [
+    {
+      "field": "field_name",
+      "message": "Specific field error"
+    }
+  ],
+  "timestamp": "2023-01-01T00:00:00.000Z",
+  "path": "/api/endpoint"
+}
+```
+
+### 3. Error Handling Strategy
+```javascript
+// Global Error Handler
+app.use((error, req, res, next) => {
+  logger.error('Unhandled error:', {
+    error: error.message,
+    stack: error.stack,
+    path: req.path,
+    method: req.method,
+    ip: req.ip,
+    userId: req.user?.id
+  });
+
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  
+  res.status(error.status || 500).json({
+    error: error.type || 'INTERNAL_SERVER_ERROR',
+    message: isDevelopment ? error.message : 'An unexpected error occurred',
+    ...(isDevelopment && { stack: error.stack })
+  });
+});
+```
+
+---
+
+## Performance Considerations
+
+### 1. Database Optimization
+```sql
+-- Connection Pool Configuration
+max: 20 connections
+idleTimeoutMillis: 30000
+connectionTimeoutMillis: 2000
+
+-- Query Optimization
+- Use indexed columns in WHERE clauses
+- Implement pagination for large result sets
+- Use prepared statements for repeated queries
+- Implement read replicas for reporting queries
+```
+
+### 2. Caching Strategy
+```javascript
+// Redis Caching Layers
+const cacheStrategy = {
+  userSessions: { ttl: 86400 },      // 24 hours
+  userProfiles: { ttl: 3600 },       // 1 hour
+  walletBalances: { ttl: 60 },       // 1 minute
+  transactionHistory: { ttl: 300 }   // 5 minutes
+};
+
+// Cache Invalidation
+- Invalidate cache on data updates
+- Implement cache warming for frequently accessed data
+- Use cache tags for related data invalidation
+```
+
+### 3. API Performance
+```javascript
+// Response Time Optimization
+- Implement request/response compression
+- Use CDN for static assets
+- Implement API response caching where appropriate
+- Use connection keep-alive
+- Implement request batching for bulk operations
+```
+
+---
+
+## Monitoring & Logging
+
+### 1. Logging Strategy
+```javascript
+// Log Levels
+const logLevels = {
+  error: 'System errors and exceptions',
+  warn: 'Security events and performance issues',
+  info: 'Business events and user actions',
+  debug: 'Detailed execution information'
+};
+
+// Log Format
+{
+  "timestamp": "2023-01-01T00:00:00.000Z",
+  "level": "info",
+  "message": "User logged in successfully",
+  "userId": "uuid",
+  "ip": "192.168.1.1",
+  "userAgent": "Mozilla/5.0...",
+  "duration": "150ms"
+}
+```
+
+### 2. Metrics Collection
+```javascript
+// Key Performance Indicators
+const metrics = {
+  apiResponseTime: 'API endpoint response times',
+  transactionVolume: 'Number of transactions per period',
+  errorRate: 'Percentage of failed requests',
+  activeUsers: 'Number of concurrent active users',
+  systemResources: 'CPU, memory, disk usage'
+};
+```
+
+### 3. Health Monitoring
+```javascript
+// Health Check Endpoints
+GET /health - Basic system health
+GET /health/db - Database connectivity
+GET /health/redis - Redis connectivity
+GET /health/detailed - Comprehensive system status
+```
+
+---
+
+## Deployment Architecture
+
+### 1. Container Architecture
+```dockerfile
+# Multi-stage Docker Build
+FROM node:18-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --only=production
+
+FROM node:18-alpine AS runtime
+WORKDIR /app
+COPY --from=builder /app/node_modules ./node_modules
+COPY src ./src
+EXPOSE 3000
+CMD ["node", "src/server.js"]
+```
+
+### 2. Environment Configuration
+```bash
+# Development Environment
+NODE_ENV=development
+PORT=3000
+DB_HOST=localhost
+REDIS_HOST=localhost
+
+# Production Environment
+NODE_ENV=production
+PORT=3000
+DB_HOST=postgres-cluster
+REDIS_HOST=redis-cluster
+```
+
+### 3. Scaling Strategy
+```yaml
+# Kubernetes Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: digital-wallet-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: digital-wallet-api
+  template:
+    metadata:
+      labels:
+        app: digital-wallet-api
+    spec:
+      containers:
+      - name: api
+        image: digital-wallet:latest
+        ports:
+        - containerPort: 3000
+        env:
+        - name: NODE_ENV
+          value: "production"
+```
+
+---
+
+## Conclusion
+
+This low-level design document provides a comprehensive technical blueprint for implementing a secure, scalable digital wallet system. The architecture emphasizes:
+
+- **Security First**: Multi-layered security with encryption, validation, and audit trails
+- **Scalability**: Horizontal scaling capability with stateless API design
+- **Reliability**: ACID compliance, error handling, and graceful degradation
+- **Performance**: Optimized database design, caching, and monitoring
+- **Maintainability**: Clean architecture, comprehensive logging, and documentation
+
+The system is designed to handle enterprise-scale transaction volumes while maintaining security and compliance requirements for financial applications.
+
+
