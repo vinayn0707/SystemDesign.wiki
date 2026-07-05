@@ -373,13 +373,13 @@ classDiagram
         +Date timestamp
     }
 
-    User ||--o{ Wallet : owns
-    User ||--|| SecuritySettings : has
-    User ||--o{ UserSession : has
-    User ||--o{ AuditLog : generates
-    Wallet ||--o{ Transaction : source
-    Wallet ||--o{ Transaction : destination
-    Transaction ||--o{ AuditLog : generates
+    User "1" --> "*" Wallet : owns
+    User "1" --> "1" SecuritySettings : has
+    User "1" --> "*" UserSession : has
+    User "1" --> "*" AuditLog : generates
+    Wallet "1" --> "*" Transaction : source
+    Wallet "1" --> "*" Transaction : destination
+    Transaction "1" --> "*" AuditLog : generates
 ```
 
 ---
@@ -483,105 +483,42 @@ sequenceDiagram
 ## Database ER Diagram
 
 ```mermaid
-erDiagram
-    USERS {
-        uuid id PK
-        varchar email UK
-        varchar password_hash
-        varchar first_name
-        varchar last_name
-        varchar phone
-        date date_of_birth
-        boolean is_verified
-        boolean is_active
-        varchar kyc_status
-        timestamp created_at
-        timestamp updated_at
-        timestamp last_login
-    }
+graph TB
+    subgraph "Users Table"
+        USERS[USERS<br/>id: uuid<br/>email: varchar<br/>password_hash: varchar<br/>first_name: varchar<br/>last_name: varchar<br/>phone: varchar<br/>date_of_birth: date<br/>is_verified: boolean<br/>is_active: boolean<br/>kyc_status: varchar<br/>created_at: timestamp<br/>updated_at: timestamp<br/>last_login: timestamp]
+    end
 
-    WALLETS {
-        uuid id PK
-        uuid id FK
-        varchar currency
-        decimal balance
-        decimal frozen_balance
-        boolean is_active
-        varchar wallet_address UK
-        timestamp created_at
-        timestamp updated_at
-    }
+    subgraph "Wallets Table"
+        WALLETS[WALLETS<br/>id: uuid<br/>user_id: uuid<br/>currency: varchar<br/>balance: decimal<br/>frozen_balance: decimal<br/>is_active: boolean<br/>wallet_address: varchar<br/>created_at: timestamp<br/>updated_at: timestamp]
+    end
 
-    TRANSACTIONS {
-        uuid id PK
-        uuid from_wallet_id FK
-        uuid to_wallet_id FK
-        decimal amount
-        varchar currency
-        decimal fee
-        varchar status
-        varchar transaction_type
-        text description
-        varchar reference_id UK
-        varchar external_transaction_id
-        timestamp created_at
-        timestamp confirmed_at
-        jsonb metadata
-    }
+    subgraph "Transactions Table"
+        TRANSACTIONS[TRANSACTIONS<br/>id: uuid<br/>from_wallet_id: uuid<br/>to_wallet_id: uuid<br/>amount: decimal<br/>currency: varchar<br/>fee: decimal<br/>status: varchar<br/>transaction_type: varchar<br/>description: text<br/>reference_id: varchar<br/>external_transaction_id: varchar<br/>created_at: timestamp<br/>confirmed_at: timestamp<br/>metadata: jsonb]
+    end
 
-    TRANSACTION_HISTORY {
-        uuid id PK
-        uuid transaction_id FK
-        varchar status
-        timestamp timestamp
-        text notes
-        uuid created_by FK
-    }
+    subgraph "Transaction History Table"
+        TRANSACTION_HISTORY[TRANSACTION_HISTORY<br/>id: uuid<br/>transaction_id: uuid<br/>status: varchar<br/>timestamp: timestamp<br/>notes: text<br/>created_by: uuid]
+    end
 
-    USER_SESSIONS {
-        uuid id PK
-        uuid user_id FK
-        varchar session_token UK
-        inet ip_address
-        text user_agent
-        boolean is_active
-        timestamp expires_at
-        timestamp created_at
-    }
+    subgraph "User Sessions Table"
+        USER_SESSIONS[USER_SESSIONS<br/>id: uuid<br/>user_id: uuid<br/>session_token: varchar<br/>ip_address: inet<br/>user_agent: text<br/>is_active: boolean<br/>expires_at: timestamp<br/>created_at: timestamp]
+    end
 
-    SECURITY_SETTINGS {
-        uuid id PK
-        uuid user_id FK
-        boolean two_factor_enabled
-        varchar two_factor_secret
-        decimal daily_transaction_limit
-        decimal monthly_transaction_limit
-        decimal require_verification_for_amount
-        timestamp created_at
-        timestamp updated_at
-    }
+    subgraph "Security Settings Table"
+        SECURITY_SETTINGS[SECURITY_SETTINGS<br/>id: uuid<br/>user_id: uuid<br/>two_factor_enabled: boolean<br/>two_factor_secret: varchar<br/>daily_transaction_limit: decimal<br/>monthly_transaction_limit: decimal<br/>require_verification_for_amount: decimal<br/>created_at: timestamp<br/>updated_at: timestamp]
+    end
 
-    AUDIT_LOGS {
-        uuid id PK
-        uuid user_id FK
-        varchar action
-        varchar resource_type
-        uuid resource_id
-        jsonb old_values
-        jsonb new_values
-        inet ip_address
-        text user_agent
-        timestamp timestamp
-    }
+    subgraph "Audit Logs Table"
+        AUDIT_LOGS[AUDIT_LOGS<br/>id: uuid<br/>user_id: uuid<br/>action: varchar<br/>resource_type: varchar<br/>resource_id: uuid<br/>old_values: jsonb<br/>new_values: jsonb<br/>ip_address: inet<br/>user_agent: text<br/>timestamp: timestamp]
+    end
 
-    USERS ||--o{ WALLETS : owns
-    USERS ||--|| SECURITY_SETTINGS : has
-    USERS ||--o{ USER_SESSIONS : has
-    USERS ||--o{ AUDIT_LOGS : generates
-    WALLETS ||--o{ TRANSACTIONS : source
-    WALLETS ||--o{ TRANSACTIONS : destination
-    TRANSACTIONS ||--o{ TRANSACTION_HISTORY : has
-    USERS ||--o{ TRANSACTION_HISTORY : creates
+    USERS -->|1 to many| WALLETS
+    USERS -->|1 to 1| SECURITY_SETTINGS
+    USERS -->|1 to many| USER_SESSIONS
+    USERS -->|1 to many| AUDIT_LOGS
+    USERS -->|1 to many| TRANSACTION_HISTORY
+    WALLETS -->|1 to many| TRANSACTIONS
+    TRANSACTIONS -->|1 to many| TRANSACTION_HISTORY
 ```
 
 ---
@@ -835,4 +772,3 @@ flowchart LR
 
 This comprehensive set of diagrams provides visual representations of the digital wallet system's architecture, flows, and interactions, making it easier to understand the system design and implementation details.
 
-- Transaction fraud detection
